@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+  <title>Token Pet</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <div id="panel">
+    <div id="usage"></div>
+    <div class="tp-sep"></div>
+    <section class="tp-section" id="agents">
+      <div class="tp-head" id="agents-head"></div>
+      <div id="agents-list"></div>
+    </section>
+    <div class="tp-sep"></div>
+    <div class="actions">
+      <button class="action" data-action="refresh">
+        <span>立即更新</span><span class="tp-dim" id="updated-at"></span>
+      </button>
+      <button class="action" data-action="toggle-walk"><span id="walk-label">叫牠坐好</span></button>
+      <button class="action" data-action="center"><span>叫牠回來</span></button>
+      <button class="action" data-action="choose-character">
+        <span>切換角色</span>
+        <span class="action-right"><span class="tp-dim" id="character-name"></span><svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></span>
+      </button>
+      <button class="action" data-action="open-characters"><span>角色圖資料夾</span></button>
+      <button class="action" data-action="more">
+        <span>更多設定</span>
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
+      <button class="action" data-action="quit"><span>離開</span></button>
+    </div>
+  </div>
+  <script src="views.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

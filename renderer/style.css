@@ -1,0 +1,180 @@
+:root {
+  --ink: #2b2b2b;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang TC", "Helvetica Neue", sans-serif;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font-family: var(--font);
+  color: var(--ink);
+}
+
+#stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.hidden { display: none !important; }
+.small { font-size: 11px; }
+
+/* ---------- popups ---------- */
+#popup-area {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  padding: 6px 8px 2px;
+  box-sizing: border-box;
+}
+
+#bubble {
+  position: relative;
+  max-width: 220px;
+  background: var(--tp-surface);
+  color: var(--tp-text);
+  border: 1px solid var(--tp-border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  animation: pop 0.25s ease-out;
+}
+#bubble::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: var(--tp-surface);
+  border-right: 1px solid var(--tp-border);
+  border-bottom: 1px solid var(--tp-border);
+  transform: rotate(45deg);
+}
+
+/* 翻轉版面：寵物在上、泡泡和卡片在下，泡泡尖角改朝上 */
+body.flipped #stage { flex-direction: column-reverse; }
+body.flipped #popup-area { justify-content: flex-start; padding: 2px 8px 6px; }
+body.flipped #bubble::after { bottom: auto; top: -6px; transform: rotate(225deg); }
+
+/* 寵物視窗只有 280px 寬、卡片區約 270px 高，所以比選單列面板緊湊 */
+.card {
+  width: 256px;
+  max-height: 266px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  animation: pop 0.25s ease-out;
+}
+.card::-webkit-scrollbar { width: 0; }
+/* 陰影會超出透明視窗邊緣被裁掉，變成一圈灰色方框，所以寵物視窗裡只靠邊框區分 */
+.card.tp-surface { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.card .tp-section { padding: 10px 13px 8px; }
+.card .tp-head { margin-bottom: 6px; font-size: 12.5px; }
+.card .tp-meter { margin-bottom: 8px; }
+.card .tp-meter-top { font-size: 12px; margin-bottom: 4px; }
+.card .tp-sep { margin: 0 13px; }
+.card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  padding: 2px 8px 6px 13px;
+  border-top: 1px solid var(--tp-sep);
+}
+
+#agent-card { cursor: pointer; }
+#agent-head #btn-agent-close { margin-left: auto; }
+
+#alert-dot {
+  position: absolute;
+  top: 18px;
+  right: 14px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #e5484d;
+  border: 2px solid rgba(32, 32, 42, 0.94);
+  pointer-events: none;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
+
+@keyframes pop {
+  from { transform: scale(0.7) translateY(10px); opacity: 0; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+/* ---------- pet ---------- */
+#pet-wrap {
+  position: relative;
+  width: 130px;
+  height: 126px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  cursor: grab;
+}
+#pet-wrap[data-state="held"] { cursor: grabbing; }
+#pet-flip { transition: transform 0.15s; transform-origin: 50% 100%; }
+#pet-flip.left { transform: scaleX(-1); }
+/* sprite sheet 角色：一格縮放成 120px 顯示，畫格位置由 pet.js 設定 background-position */
+#sprite-pet { position: relative; width: 120px; height: 120px; pointer-events: none; }
+#sprite-frames { position: absolute; inset: 0; background-repeat: no-repeat; }
+.sprite-shadow {
+  position: absolute;
+  left: 32px;
+  bottom: 4px;
+  width: 56px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.16);
+}
+#sprite-pet.char-swap { transform-origin: 50% 100%; animation: swap 0.45s ease-out; }
+
+#badge {
+  position: absolute;
+  bottom: 0;
+  right: -4px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* 資料夾裡還沒有角色圖時的佔位 */
+#pet-empty {
+  width: 96px;
+  height: 96px;
+  margin-bottom: 8px;
+  border: 2px dashed rgba(120, 120, 135, 0.7);
+  border-radius: 22px;
+  background: rgba(32, 32, 42, 0.55);
+  color: #f2f2f7;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+}
+#pet-empty .plus { font-size: 26px; line-height: 1; }
+
+@keyframes swap { 0% { transform: scale(0.6); opacity: 0.2; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }

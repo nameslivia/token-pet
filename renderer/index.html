@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' file: data:; style-src 'self'; script-src 'self'" />
+  <title>Token Pet</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="stage">
+    <!-- floating cards / bubble -->
+    <div id="popup-area">
+      <div id="bubble" class="hit hidden"></div>
+
+      <div id="usage-card" class="card tp-surface hit hidden">
+        <div id="usage-body"><div class="tp-section tp-empty">讀取額度中…</div></div>
+        <div class="card-foot">
+          <span id="usage-foot" class="tp-dim"></span>
+          <button id="btn-refresh" class="tp-icon-btn" title="立即更新" aria-label="立即更新">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="agent-card" class="card tp-surface hit hidden">
+        <section class="tp-section">
+          <div class="tp-head" id="agent-head">
+            <button id="btn-agent-close" class="tp-icon-btn" title="全部標為已讀並關閉" aria-label="全部標為已讀並關閉">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div id="agent-new"></div>
+          <div id="agent-sessions"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- the pet -->
+    <div id="pet-wrap" class="hit" data-state="idle" data-mood="happy">
+      <div id="pet-flip">
+        <div id="sprite-pet" class="hidden" aria-hidden="true">
+          <div class="sprite-shadow"></div>
+          <div id="sprite-frames"></div>
+        </div>
+      </div>
+      <div id="pet-empty" class="hidden" title="還沒有角色圖：右鍵 → 角色 → 打開角色圖資料夾">
+        <span class="plus">＋</span>
+        <span>放角色圖</span>
+      </div>
+      <div id="badge" class="small"></div>
+      <div id="alert-dot" class="hidden"></div>
+    </div>
+  </div>
+  <script src="views.js"></script>
+  <script src="pet.js"></script>
+</body>
+</html>

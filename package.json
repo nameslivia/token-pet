@@ -1,0 +1,34 @@
+{
+  "name": "token-pet",
+  "version": "0.1.0",
+  "description": "A wandering desktop pet for macOS that shows your remaining Claude & Codex quota",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --mac --dir",
+    "test": "node test/run.js"
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "dev.tokenpet.app",
+    "productName": "Token Pet",
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": "dir",
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*"
+    ]
+  }
+}
