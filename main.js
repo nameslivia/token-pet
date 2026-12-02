@@ -1,11 +1,16 @@
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, Notification, dialog, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, shell, Notification, dialog, nativeTheme, systemPreferences } = require('electron');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { loadConfig, saveSetting, CONFIG_PATH } = require('./src/config');
+const { loadConfig, saveSetting, expandHome, CONFIG_PATH, CONFIG_DIR } = require('./src/config');
 const { getClaudeUsage } = require('./src/usage/claude');
 const { getCodexUsage, codexHome } = require('./src/usage/codex');
 const { AgentWatcher, defaultPaths } = require('./src/agents/watcher');
 const claudeHook = require('./src/agents/claudeHook');
 const sprites = require('./src/sprites');
+const { TaskRunner } = require('./src/commander/runner');
+const { findClaude } = require('./src/commander/claudeBin');
+const { DoubleTapDetector, normalizeModifier } = require('./src/commander/doubleTap');
 
 const WIN_W = 280;
 const WIN_H = 400;
@@ -23,6 +28,8 @@ let lastUsage = { claude: null, codex: null };
 let refreshTimer = null;
 let watcher = null;
 let agentSessions = [];
+// watcher 看到的 session（不含指令視窗自己派出去的任務）
+let watcherSessions = [];
 let unreadAgentEvents = 0;
 const liveNotifications = new Set();
 let panel = null;
@@ -189,6 +196,8 @@ function updateTray() {
   const parts = [];
   if (cfg.claude.enabled) parts.push(`C ${shortPct(lastUsage.claude)}`);
   if (cfg.codex.enabled) parts.push(`X ${shortPct(lastUsage.codex)}`);
+  const running = runner ? runner.runningCount() : 0;
+  if (running) parts.push(`⚡${running}`);
   if (unreadAgentEvents) parts.push(`🔔${unreadAgentEvents}`);
   tray.setTitle(` ${parts.join(' · ')}`);
   tray.setToolTip('Token Pet');
@@ -205,6 +214,7 @@ function panelState() {
     agentsEnabled: cfg.agents.enabled,
     unread: unreadAgentEvents,
     walkPaused: walk.paused,
+    commandHint: cfg.commander.enabled ? triggerHint() : '',
     characterName: currentCharacterId()
   };
 }
@@ -285,6 +295,10 @@ function togglePanel(_event, bounds) {
 }
 
 const PANEL_ACTIONS = {
+  command: () => {
+    hidePanel();
+    showCommand();
+  },
   refresh: refreshUsage,
   'toggle-walk': () => {
     walk.paused = !walk.paused;
@@ -332,6 +346,8 @@ function buildMenu() {
     { label: 'Agent 動態', enabled: false },
     ...agentLines,
     { type: 'separator' },
+    { label: keyHook ? `下指令…（${triggerHint()}）` : '下指令…', enabled: cfg.commander.enabled, click: () => showCommand() },
+    ...doubleTapMenuItems(),
     { label: '立即更新額度', click: refreshUsage },
     { label: '看 Agent 動態', click: () => win && win.webContents.send('show-agents') },
     {
@@ -442,6 +458,7 @@ function reloadConfig() {
   scheduleTimers();
   refreshUsage();
   startAgentWatcher();
+  configureCommander();
 }
 
 function publicConfig() {
@@ -475,7 +492,8 @@ function notifySystem(ev) {
   const release = () => liveNotifications.delete(n);
   n.on('click', () => {
     release();
-    sendToPet('show-agents');
+    if (ev.taskId) showCommand(ev.taskId);
+    else sendToPet('show-agents');
   });
   n.on('close', release);
   n.show();
@@ -492,18 +510,20 @@ function onAgentEvent(ev) {
 function startAgentWatcher() {
   if (watcher) watcher.stop();
   watcher = null;
-  agentSessions = [];
+  watcherSessions = [];
   if (!cfg.agents.enabled) {
-    sendToPet('agent-sessions', agentSessions);
+    refreshAgentSessions();
     return;
   }
   watcher = new AgentWatcher({ ...defaultPaths(codexHome(cfg)), hookEventsFile: claudeHook.EVENTS_FILE });
   watcher.configure(cfg.agents);
-  watcher.on('event', onAgentEvent);
+  watcher.on('event', (ev) => {
+    // 指令視窗派出去的任務由 runner 自己通知，watcher 看到的同一個 session 不重複提醒
+    if (!isOwnSession(ev.sessionId)) onAgentEvent(ev);
+  });
   watcher.on('change', (list) => {
-    agentSessions = list;
-    sendToPet('agent-sessions', list);
-    updateTray();
+    watcherSessions = list;
+    refreshAgentSessions();
   });
   watcher.start();
 }
@@ -517,6 +537,342 @@ function toggleClaudeHook(item) {
   }
   updateTray();
 }
+
+// ---------- 指令視窗（叫 Claude Code 在指定專案裡做事） ----------
+const COMMAND_W = 480;
+const COMMAND_H = 560;
+const TASKS_FILE = path.join(CONFIG_DIR, 'tasks.json');
+let runner = null;
+let commandWin = null;
+let commandHiddenAt = 0;
+let pickingDir = false;
+// 這次開著時用「選資料夾…」挑過、但還沒跑過任務的資料夾
+const pickedDirs = [];
+
+function isOwnSession(sessionId) {
+  return !!(sessionId && runner && runner.sessionIds().has(sessionId));
+}
+
+function taskModelLabel(t) {
+  return [t.model, '指令'].filter(Boolean).join(' · ');
+}
+
+// 指令視窗派出去的任務也算在 Agent 動態裡；watcher 看到的同一個 session 就不重複列
+function refreshAgentSessions() {
+  const own = runner
+    ? runner
+        .list()
+        .filter((t) => t.status === 'working')
+        .map((t) => ({
+          provider: 'claude',
+          providerName: 'Claude',
+          project: t.project,
+          cwd: t.cwd,
+          model: taskModelLabel(t),
+          headless: false,
+          status: 'working',
+          text: t.activity,
+          updatedAt: t.startedAt
+        }))
+    : [];
+  agentSessions = [...own, ...watcherSessions.filter((s) => !isOwnSession(s.sessionId))];
+  sendToPet('agent-sessions', agentSessions);
+  updateTray();
+}
+
+// scratchpad、暫存資料夾裡的 session 不適合當成「專案」
+function isScratchDir(cwd) {
+  const tmp = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders'];
+  return tmp.some((t) => cwd === t || cwd.startsWith(`${t}/`)) || /\/\.[^/]+(\/|$)/.test(cwd);
+}
+
+function knownProjects() {
+  const out = [];
+  const add = (cwd) => {
+    if (!cwd || out.some((p) => p.cwd === cwd)) return;
+    out.push({ cwd, label: path.basename(cwd) || cwd });
+  };
+  for (const p of cfg.commander.projects || []) add(expandHome(String(p)));
+  for (const p of pickedDirs) add(p);
+  for (const t of runner ? runner.list() : []) add(t.cwd);
+  for (const s of watcherSessions) if (s.cwd && !isScratchDir(s.cwd)) add(s.cwd);
+  return out.filter((p) => fs.existsSync(p.cwd)).slice(0, 15);
+}
+
+function commandState() {
+  return {
+    tasks: runner ? runner.list() : [],
+    projects: knownProjects(),
+    home: os.homedir(),
+    permissionMode: cfg.commander.permissionMode,
+    claudeFound: !!(runner && runner.opts.claudePath),
+    triggerHint: triggerHint()
+  };
+}
+
+function pushCommandState() {
+  if (commandWin && !commandWin.isDestroyed() && commandWin.isVisible()) commandWin.webContents.send('command-state', commandState());
+}
+
+function createCommandWindow() {
+  commandWin = new BrowserWindow({
+    width: COMMAND_W,
+    height: COMMAND_H,
+    show: false,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    transparent: true,
+    vibrancy: 'popover',
+    visualEffectState: 'active',
+    roundedCorners: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  commandWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  commandWin.loadFile(path.join(__dirname, 'renderer', 'command.html'));
+  commandWin.on('blur', () => {
+    if (!pickingDir) hideCommand();
+  });
+}
+
+function hideCommand() {
+  if (!commandWin || commandWin.isDestroyed() || !commandWin.isVisible()) return;
+  commandWin.hide();
+  commandHiddenAt = Date.now();
+}
+
+// taskId：打開時直接展開這個任務（從通知點進來時）
+function showCommand(taskId) {
+  if (!cfg.commander.enabled) return;
+  if (!commandWin || commandWin.isDestroyed()) createCommandWindow();
+  // 開在游標所在螢幕的上半部，像 Spotlight
+  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  commandWin.setPosition(Math.round(wa.x + (wa.width - COMMAND_W) / 2), Math.round(wa.y + wa.height * 0.16));
+  const send = () => {
+    commandWin.webContents.send('command-state', commandState());
+    commandWin.webContents.send('command-focus', { taskId: taskId || null });
+  };
+  if (commandWin.webContents.isLoading()) commandWin.webContents.once('did-finish-load', send);
+  else send();
+  commandWin.show();
+  commandWin.focus();
+}
+
+function toggleCommand() {
+  if (commandWin && commandWin.isVisible()) return hideCommand();
+  if (Date.now() - commandHiddenAt < 300) return;
+  showCommand();
+}
+
+// ---------- 連按兩下 ⌥ / ⌘ 叫出指令視窗 ----------
+// Electron 的快捷鍵不能只註冊修飾鍵，所以用 uiohook 監聽鍵盤；
+// macOS 要有「輔助使用」權限才收得到其他 app 裡的按鍵。
+const MODIFIER_SYMBOL = { Option: '⌥', Command: '⌘' };
+let keyHook = null;
+let accessibilityPoll = null;
+
+function doubleTapModifier() {
+  return cfg.commander.enabled ? normalizeModifier(cfg.commander.doubleTap) : '';
+}
+
+function hasAccessibility() {
+  return process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(false);
+}
+
+// 告訴使用者怎麼叫出指令視窗；還沒開權限時就不提
+function triggerHint() {
+  return keyHook ? `連按兩下 ${MODIFIER_SYMBOL[keyHook.modifier]}` : '';
+}
+
+function startDoubleTap() {
+  stopDoubleTap();
+  const modifier = doubleTapModifier();
+  if (!modifier) return;
+  if (!hasAccessibility()) {
+    console.log(`[commander] 連按兩下 ${MODIFIER_SYMBOL[modifier]} 需要輔助使用權限，還沒開`);
+    return;
+  }
+  let uIOhook;
+  try {
+    ({ uIOhook } = require('uiohook-napi'));
+  } catch (e) {
+    console.log(`[commander] 無法載入鍵盤監聽模組：${e.message}`);
+    return;
+  }
+  const detector = new DoubleTapDetector({ modifier, onTrigger: () => setImmediate(toggleCommand) });
+  const handlers = {
+    keydown: (e) => detector.keydown(e.keycode, Date.now()),
+    keyup: (e) => detector.keyup(e.keycode, Date.now()),
+    mousedown: () => detector.interrupt(),
+    wheel: () => detector.interrupt()
+  };
+  for (const [ev, fn] of Object.entries(handlers)) uIOhook.on(ev, fn);
+  try {
+    uIOhook.start();
+  } catch (e) {
+    for (const [ev, fn] of Object.entries(handlers)) uIOhook.removeListener(ev, fn);
+    console.log(`[commander] 鍵盤監聽啟動失敗：${e.message}`);
+    return;
+  }
+  keyHook = { uIOhook, handlers, modifier };
+  console.log(`[commander] 連按兩下 ${MODIFIER_SYMBOL[modifier]} 可以叫出指令視窗`);
+}
+
+function stopDoubleTap() {
+  if (!keyHook) return;
+  const { uIOhook, handlers } = keyHook;
+  keyHook = null;
+  for (const [ev, fn] of Object.entries(handlers)) uIOhook.removeListener(ev, fn);
+  try {
+    uIOhook.stop();
+  } catch {
+    /* 已經停了 */
+  }
+}
+
+// 跳出系統的權限視窗，等使用者打開之後自動啟用
+function requestAccessibility() {
+  const modifier = doubleTapModifier();
+  if (!modifier) return;
+  systemPreferences.isTrustedAccessibilityClient(true);
+  clearInterval(accessibilityPoll);
+  const giveUpAt = Date.now() + 5 * 60 * 1000;
+  accessibilityPoll = setInterval(() => {
+    if (hasAccessibility()) {
+      clearInterval(accessibilityPoll);
+      startDoubleTap();
+      if (keyHook) sendToPet('pet-say', `好了！之後連按兩下 ${MODIFIER_SYMBOL[modifier]} 就能叫我做事 ✨`);
+      updateTray();
+    } else if (Date.now() > giveUpAt) {
+      clearInterval(accessibilityPoll);
+    }
+  }, 1500);
+}
+
+function doubleTapMenuItems() {
+  const modifier = doubleTapModifier();
+  if (!modifier || keyHook) return [];
+  const sym = MODIFIER_SYMBOL[modifier];
+  return hasAccessibility()
+    ? [{ label: `連按兩下 ${sym} 叫出指令視窗：啟動失敗，重試`, click: startDoubleTap }]
+    : [{ label: `開啟「連按兩下 ${sym} 叫出指令視窗」（需要輔助使用權限）…`, click: requestAccessibility }];
+}
+
+// 還沒開權限時，第一次啟動讓寵物提一次就好
+function maybeHintDoubleTap() {
+  const modifier = doubleTapModifier();
+  if (!modifier || keyHook || cfg.doubleTapHintShown) return;
+  sendToPet('pet-say', `想連按兩下 ${MODIFIER_SYMBOL[modifier]} 就叫我做事？右鍵我 → 開啟「連按兩下 ${MODIFIER_SYMBOL[modifier]}」🪄`);
+  cfg.doubleTapHintShown = true;
+  try {
+    saveSetting('doubleTapHintShown', true);
+  } catch {
+    /* 寫不進去就下次再提 */
+  }
+}
+
+function resolveClaudePath() {
+  const p = findClaude(cfg.commander.claudePath);
+  if (!p) console.log('[commander] 找不到 claude CLI');
+  return p;
+}
+
+function configureCommander() {
+  const opts = { claudePath: resolveClaudePath(), permissionMode: cfg.commander.permissionMode, model: cfg.commander.model };
+  if (!runner) {
+    runner = new TaskRunner({ ...opts, historyFile: TASKS_FILE });
+    runner.on('change', () => {
+      pushCommandState();
+      refreshAgentSessions();
+    });
+    runner.on('started', (t) => {
+      console.log(`[commander] 開始 ${t.project}：${t.prompt}`);
+      sendToPet('pet-say', `收到！去 ${t.project} 開工了 💪`);
+    });
+    runner.on('finished', onTaskFinished);
+  } else {
+    runner.configure(opts);
+  }
+  startDoubleTap();
+}
+
+function onTaskFinished(t) {
+  console.log(`[commander] ${t.status} ${t.project}：${t.activity}`);
+  if (t.status === 'stopped') return;
+  const blocked = t.denials && t.denials.length ? `⚠️ ${t.denials.length} 個動作被權限擋下 · ` : '';
+  onAgentEvent({
+    id: `task:${t.id}`,
+    taskId: t.id,
+    provider: 'claude',
+    providerName: 'Claude',
+    project: t.project,
+    cwd: t.cwd,
+    model: taskModelLabel(t),
+    kind: t.status === 'done' ? 'done' : 'error',
+    text: `${blocked}${t.activity || ''}`,
+    at: t.endedAt || Date.now()
+  });
+}
+
+function fromCommandWin(e) {
+  return commandWin && !commandWin.isDestroyed() && e.sender === commandWin.webContents;
+}
+
+ipcMain.handle('command-run', (e, req) => {
+  if (!fromCommandWin(e)) return { ok: false, error: '不允許' };
+  const { cwd, prompt, resumeOf } = req || {};
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { ok: false, error: '請選一個專案資料夾' };
+  if (!runner.opts.claudePath) runner.configure({ claudePath: resolveClaudePath() });
+  try {
+    const task = runner.start({ cwd, prompt: String(prompt || ''), resumeOf: resumeOf ? String(resumeOf) : null });
+    const i = pickedDirs.indexOf(cwd);
+    if (i >= 0) pickedDirs.splice(i, 1);
+    return { ok: true, task };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.on('command-stop', (e, id) => {
+  if (fromCommandWin(e)) runner.stop(String(id));
+});
+
+ipcMain.on('command-remove', (e, id) => {
+  if (fromCommandWin(e)) runner.remove(String(id));
+});
+
+ipcMain.handle('command-pick-dir', async (e) => {
+  if (!fromCommandWin(e)) return null;
+  pickingDir = true;
+  try {
+    const r = await dialog.showOpenDialog(commandWin, { title: '要在哪個專案執行？', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const dir = r.filePaths[0];
+    if (!pickedDirs.includes(dir)) pickedDirs.unshift(dir);
+    return dir;
+  } finally {
+    pickingDir = false;
+    if (commandWin && !commandWin.isDestroyed()) commandWin.focus();
+  }
+});
+
+ipcMain.on('command-open-dir', (e, cwd) => {
+  if (!fromCommandWin(e)) return;
+  // 只開任務或專案清單裡出現過的資料夾
+  if (knownProjects().some((p) => p.cwd === cwd)) shell.openPath(cwd);
+});
+
+ipcMain.on('command-hide', (e) => {
+  if (fromCommandWin(e)) hideCommand();
+});
 
 // ---------- window ----------
 function createWindow() {
@@ -627,8 +983,16 @@ app.whenReady().then(() => {
   setInterval(tick, 33);
   scheduleTimers();
   refreshUsage();
+  configureCommander();
   startAgentWatcher();
+  refreshAgentSessions();
+  setTimeout(maybeHintDoubleTap, 12000);
   screen.on('display-removed', centerPet);
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => {
+  stopDoubleTap();
+  clearInterval(accessibilityPoll);
+  if (runner) runner.stopAll();
+});

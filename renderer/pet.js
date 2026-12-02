@@ -365,6 +365,11 @@ pet.on('agent-sessions', (list) => {
 
 pet.on('show-agents', () => showAgents(30000));
 
+pet.on('pet-say', (text) => {
+  jump();
+  say(String(text || ''), 5000);
+});
+
 // 在選單列面板看過就算已讀
 pet.on('agents-cleared', () => {
   unreadEvents = [];

@@ -240,7 +240,8 @@ class AgentWatcher extends EventEmitter {
       model: modelLabel(s),
       kind: signal.kind,
       text: signal.text,
-      at: signal.at || Date.now()
+      at: signal.at || Date.now(),
+      sessionId: sessionIdOf(s.file)
     };
     this.emit('event', ev);
   }
@@ -259,7 +260,8 @@ class AgentWatcher extends EventEmitter {
       if (signal && signal.at < this.startedAt) t.notifiedKey = signal.key;
     }
     if (!signal || signal.key === t.notifiedKey) return;
-    if (now - t.mtime < this.opts.settleMs) return;
+    // settleMs 為 0（測試）時不等；mtime 可能比 now 晚零點幾毫秒，相減會是負的
+    if (this.opts.settleMs > 0 && now - t.mtime < this.opts.settleMs) return;
     t.notifiedKey = signal.key;
     if (this.shouldNotify(s)) this.emitSignal(s, signal);
   }
@@ -326,11 +328,17 @@ class AgentWatcher extends EventEmitter {
         headless: s.headless,
         status,
         text: SIGNAL_STATUSES.has(status) && s.signal ? s.signal.text : '',
-        updatedAt: s.updatedAt
+        updatedAt: s.updatedAt,
+        sessionId: sessionIdOf(s.file)
       });
     }
     return out.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
   }
+}
+
+// Claude Code 的 transcript 檔名就是 session id（<uuid>.jsonl）
+function sessionIdOf(file) {
+  return file ? path.basename(file, '.jsonl') : '';
 }
 
 function defaultPaths(codexHome) {

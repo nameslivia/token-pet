@@ -9,8 +9,15 @@ contextBridge.exposeInMainWorld('pet', {
   agentsRead: () => ipcRenderer.send('agents-read'),
   panelAction: (action) => ipcRenderer.send('panel-action', action),
   panelResize: (height) => ipcRenderer.send('panel-resize', height),
+  // 指令視窗
+  commandRun: (req) => ipcRenderer.invoke('command-run', req),
+  commandStop: (id) => ipcRenderer.send('command-stop', id),
+  commandRemove: (id) => ipcRenderer.send('command-remove', id),
+  commandPickDir: () => ipcRenderer.invoke('command-pick-dir'),
+  commandOpenDir: (cwd) => ipcRenderer.send('command-open-dir', cwd),
+  commandHide: () => ipcRenderer.send('command-hide'),
   on: (channel, fn) => {
-    if (['usage', 'pet-state', 'config', 'agent-event', 'agent-sessions', 'show-agents', 'agents-cleared', 'panel-state', 'layout'].includes(channel)) {
+    if (['usage', 'pet-state', 'config', 'agent-event', 'agent-sessions', 'show-agents', 'agents-cleared', 'panel-state', 'layout', 'command-state', 'command-focus', 'pet-say'].includes(channel)) {
       ipcRenderer.on(channel, (_e, data) => fn(data));
     }
   }

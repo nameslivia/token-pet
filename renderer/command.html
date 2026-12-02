@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+  <title>Token Pet 指令</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="command.css" />
+</head>
+<body>
+  <div id="cmd">
+    <div class="cmd-top">
+      <label class="cmd-project">
+        <span id="project-icon"></span>
+        <select id="project" aria-label="在哪個專案執行"></select>
+      </label>
+      <button id="pick-dir" class="cmd-btn" title="選其他資料夾">選資料夾…</button>
+    </div>
+
+    <div id="resume" class="cmd-resume hidden">
+      <span class="tp-dim">接續：</span><span id="resume-text"></span>
+      <button id="resume-clear" class="tp-icon-btn" title="改成開新對話" aria-label="改成開新對話">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <textarea id="prompt" rows="3" placeholder="要我做什麼？（Enter 送出，Shift+Enter 換行）"></textarea>
+    <div class="cmd-hint">
+      <span id="hint-left" class="tp-dim"></span>
+      <span id="error" class="cmd-error"></span>
+    </div>
+
+    <div class="tp-sep"></div>
+    <div id="tasks"></div>
+  </div>
+  <script src="views.js"></script>
+  <script src="command.js"></script>
+</body>
+</html>

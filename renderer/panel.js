@@ -38,6 +38,7 @@ function render() {
     usage.appendChild(sec);
   }
   renderAgents();
+  $('command-hint').textContent = state.commandHint || '';
   $('walk-label').textContent = state.walkPaused ? '讓牠散步' : '叫牠坐好';
   $('character-name').textContent = state.characterName || '還沒有角色';
   $('updated-at').textContent = refreshing ? '更新中…' : state.updatedAt ? `${fmtClock(state.updatedAt)} 更新` : '';

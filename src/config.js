@@ -39,6 +39,23 @@ const DEFAULTS = {
     // "list" 只列在 Agent 動態、不發通知；"notify" 也發通知；"hide" 完全不顯示
     headless: 'list'
   },
+  // 指令視窗：在指定專案裡叫 Claude Code（claude -p）幫你做事
+  commander: {
+    enabled: true,
+    // 連按兩下哪個修飾鍵叫出指令視窗："Option"（⌥）或 "Command"（⌘）；留空 = 不用。
+    // 需要「系統設定 → 隱私權與安全性 → 輔助使用」權限，右鍵選單可以引導開啟
+    doubleTap: 'Option',
+    // 留空 = 自動找（PATH、~/.local/bin、Homebrew、nvm、VS Code 擴充內建）
+    claudePath: '',
+    // 非互動執行沒辦法問你要不要核准，所以要先決定給多少權限：
+    // "acceptEdits" 可以改專案裡的檔案（預設）；"default" 只能讀、其他動作會被擋下；
+    // "bypassPermissions" 什麼都能做（危險，只建議在可以隨便弄壞的資料夾用）
+    permissionMode: 'acceptEdits',
+    // 留空 = 用 Claude Code 預設的模型；例如 "sonnet"、"opus"、"haiku"
+    model: '',
+    // 固定出現在專案選單裡的資料夾；最近用過的、Agent 動態裡的專案也會自動列出
+    projects: []
+  },
   // 使用的角色：~/.token-pet/characters 裡的檔名（不含 .png）；空白或找不到時用資料夾裡第一個
   character: '',
   // 載入角色圖時自動修正 AI 畫圖造成的左右飄移與腳底高低

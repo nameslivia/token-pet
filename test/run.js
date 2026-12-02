@@ -368,7 +368,228 @@ const { loadSprites, formatReport } = require('../src/sprites');
   assert.ok(formatReport(loadSprites(fakeNativeImage, { dir: path.join(dir, 'nope') }), dir).includes('還沒有角色圖'));
 }
 
-getCodexUsage({ codex: { home } }).then((u) => {
+// 指令視窗：stream-json 解析
+{
+  const { applyStreamEvent, describeTool, modelShort } = require('../src/commander/stream');
+  assert.strictEqual(modelShort('claude-haiku-4-5-20251001'), 'Haiku 4.5');
+  assert.strictEqual(modelShort('claude-opus-5-5'), 'Opus 5.5');
+  assert.strictEqual(describeTool('Read', { file_path: '/a/b/main.js' }), '讀 main.js');
+  assert.strictEqual(describeTool('Bash', { command: 'npm test', description: 'Run tests' }), '執行 Run tests');
+  assert.strictEqual(describeTool('mcp__notion__create-pages', {}), '使用 notion · create-pages');
+
+  const t = { status: 'working' };
+  assert.ok(applyStreamEvent(t, { type: 'system', subtype: 'init', session_id: 'sid-1', model: 'claude-sonnet-5-5' }));
+  assert.strictEqual(t.sessionId, 'sid-1');
+  assert.strictEqual(t.model, 'Sonnet 5.5');
+  assert.ok(applyStreamEvent(t, { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/x/y.js' } }] } }));
+  assert.strictEqual(t.activity, '修改 y.js');
+  assert.strictEqual(t.steps, 1);
+  // 子代理的訊息不蓋掉主線的進度
+  assert.ok(!applyStreamEvent(t, { type: 'assistant', parent_tool_use_id: 'x', message: { content: [{ type: 'text', text: 'sub' }] } }));
+  assert.ok(!applyStreamEvent(t, { type: 'system', subtype: 'thinking_tokens' }));
+  applyStreamEvent(t, {
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: '改好了',
+    total_cost_usd: 0.12,
+    permission_denials: [{ tool_name: 'Bash', tool_input: { command: 'rm -rf build' } }, { tool_name: 'Bash', tool_input: { command: 'rm -rf build' } }]
+  });
+  assert.strictEqual(t.status, 'done');
+  assert.strictEqual(t.result, '改好了');
+  assert.strictEqual(t.costUsd, 0.12);
+  assert.deepStrictEqual(t.denials, ['Bash(rm -rf build)']);
+  const bad = { status: 'working' };
+  applyStreamEvent(bad, { type: 'result', subtype: 'error_max_turns', is_error: true });
+  assert.strictEqual(bad.status, 'error');
+  assert.ok(bad.result.includes('error_max_turns'));
+}
+
+// 指令視窗：找 claude 執行檔
+{
+  const { findClaude, byVersionDesc } = require('../src/commander/claudeBin');
+  assert.deepStrictEqual(['v18.10.0', 'v22.17.1', 'v20.19.4'].sort(byVersionDesc), ['v22.17.1', 'v20.19.4', 'v18.10.0']);
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+  const mk = (rel) => {
+    const p = path.join(fakeHome, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, '#!/bin/sh\n');
+    fs.chmodSync(p, 0o755);
+    return p;
+  };
+  assert.strictEqual(findClaude('', { home: fakeHome, envPath: '' }), null);
+  const vscode = mk('.vscode/extensions/anthropic.claude-code-2.1.333-darwin-arm64/resources/native-binary/claude');
+  assert.strictEqual(findClaude('', { home: fakeHome, envPath: '' }), vscode);
+  const nvm = mk('.nvm/versions/node/v22.17.1/bin/claude');
+  mk('.nvm/versions/node/v18.10.0/bin/claude');
+  assert.strictEqual(findClaude('', { home: fakeHome, envPath: '' }), nvm);
+  const onPath = mk('bin/claude');
+  assert.strictEqual(findClaude('', { home: fakeHome, envPath: path.join(fakeHome, 'bin') }), onPath);
+  assert.strictEqual(findClaude(vscode), vscode);
+  assert.strictEqual(findClaude(path.join(fakeHome, 'nope')), null);
+}
+
+// 指令視窗：連按兩下修飾鍵
+{
+  const { DoubleTapDetector, normalizeModifier } = require('../src/commander/doubleTap');
+  assert.strictEqual(normalizeModifier('alt'), 'Option');
+  assert.strictEqual(normalizeModifier('⌘'), 'Command');
+  assert.strictEqual(normalizeModifier(''), '');
+  let hits = 0;
+  const OPT = 56;
+  const OPT_R = 3640;
+  const C = 46; // C 鍵
+  const d = new DoubleTapDetector({ modifier: 'Option', onTrigger: () => hits++ });
+  const tap = (code, t, hold = 60) => {
+    d.keydown(code, t);
+    d.keyup(code, t + hold);
+  };
+  tap(OPT, 0);
+  tap(OPT, 200);
+  assert.strictEqual(hits, 1, '連按兩下要觸發');
+  tap(OPT, 1000);
+  tap(OPT_R, 1200);
+  assert.strictEqual(hits, 2, '左右各按一下也算');
+  // 間隔太久
+  tap(OPT, 3000);
+  tap(OPT, 3600);
+  assert.strictEqual(hits, 2);
+  // 第三下不會接著前一次觸發再觸發一次
+  d.reset();
+  tap(OPT, 5000);
+  tap(OPT, 5200);
+  tap(OPT, 5400);
+  assert.strictEqual(hits, 3);
+  // 按住太久
+  d.reset();
+  tap(OPT, 7000, 800);
+  tap(OPT, 8000);
+  assert.strictEqual(hits, 3);
+  // ⌥ + 別的鍵（打特殊符號）不算
+  d.reset();
+  d.keydown(OPT, 9000);
+  d.keydown(C, 9020);
+  d.keyup(C, 9040);
+  d.keyup(OPT, 9060);
+  tap(OPT, 9200);
+  assert.strictEqual(hits, 3);
+  // 兩下中間按了別的鍵也不算
+  d.reset();
+  tap(OPT, 10000);
+  d.keydown(C, 10100);
+  tap(OPT, 10200);
+  assert.strictEqual(hits, 3);
+  // 按著 ⌥ 點滑鼠不算
+  d.reset();
+  d.keydown(OPT, 11000);
+  d.interrupt();
+  d.keyup(OPT, 11050);
+  tap(OPT, 11200);
+  assert.strictEqual(hits, 3);
+  // 按住時的重複 keydown 不影響
+  d.reset();
+  d.keydown(OPT, 12000);
+  d.keydown(OPT, 12030);
+  d.keyup(OPT, 12060);
+  tap(OPT, 12200);
+  assert.strictEqual(hits, 4);
+  // 設成 Command 時 ⌥ 沒反應
+  const cmd = new DoubleTapDetector({ modifier: 'Command', onTrigger: () => hits++ });
+  cmd.keydown(OPT, 0);
+  cmd.keyup(OPT, 50);
+  cmd.keydown(OPT, 100);
+  cmd.keyup(OPT, 150);
+  assert.strictEqual(hits, 4);
+}
+
+// 指令視窗：TaskRunner（假的 claude 程序）
+function runnerTest() {
+  const { TaskRunner } = require('../src/commander/runner');
+  const { PassThrough } = require('stream');
+  const { EventEmitter } = require('events');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-'));
+  const historyFile = path.join(dir, 'tasks.json');
+  const spawned = [];
+  const spawnFn = (cmd, args, opts) => {
+    const child = new EventEmitter();
+    child.pid = 999999;
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new PassThrough();
+    child.input = '';
+    child.stdin.on('data', (d) => (child.input += d));
+    child.kill = () => setImmediate(() => child.emit('close', null, 'SIGTERM'));
+    spawned.push({ cmd, args, opts, child });
+    return child;
+  };
+  const r = new TaskRunner({ claudePath: '/fake/claude', historyFile, spawnFn });
+  assert.throws(() => r.start({ cwd: dir, prompt: '  ' }), /空的/);
+  assert.throws(() => r.start({ cwd: path.join(dir, 'nope'), prompt: 'hi' }), /不存在/);
+
+  const finished = [];
+  r.on('finished', (t) => finished.push(t));
+  const t1 = r.start({ cwd: dir, prompt: '-- 幫我看 README' });
+  const s1 = spawned[0];
+  assert.ok(!s1.args.includes('-- 幫我看 README'), '指令要走 stdin，不能變成參數');
+  assert.ok(s1.args.includes('stream-json') && s1.args.includes('acceptEdits'));
+  assert.strictEqual(s1.opts.cwd, dir);
+  assert.ok(s1.opts.env.PATH.startsWith('/fake:'));
+  assert.strictEqual(r.runningCount(), 1);
+
+  const emit = (child, obj) => child.stdout.write(`${JSON.stringify(obj)}\n`);
+  emit(s1.child, { type: 'system', subtype: 'init', session_id: 'sess-A', model: 'claude-opus-5-5' });
+  // 分兩段送的同一行也要能接起來
+  const half = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '看完了', total_cost_usd: 0.01 });
+  s1.child.stdout.write(half.slice(0, 20));
+  s1.child.stdout.write(`${half.slice(20)}\n`);
+
+  return new Promise((resolve) => setImmediate(resolve))
+    .then(() => {
+      assert.strictEqual(s1.child.input, '-- 幫我看 README');
+      assert.strictEqual(r.get(t1.id).sessionId, 'sess-A');
+      assert.strictEqual(r.get(t1.id).status, 'done');
+      assert.ok(r.sessionIds().has('sess-A'));
+      s1.child.emit('close', 0, null);
+      assert.strictEqual(finished.length, 1);
+      assert.strictEqual(finished[0].result, '看完了');
+      assert.strictEqual(r.runningCount(), 0);
+
+      // 追問：帶 --resume，用同一個 session
+      const t2 = r.start({ cwd: dir, prompt: '再多說一點', resumeOf: t1.id });
+      const s2 = spawned[1];
+      assert.deepStrictEqual(s2.args.slice(-2), ['--resume', 'sess-A']);
+      assert.strictEqual(t2.resumeOf, t1.id);
+      assert.throws(() => r.start({ cwd: dir, prompt: 'x', resumeOf: t2.id }), /找不到要接續|還在跑/);
+      // 沒有 result 就結束 → 錯誤，訊息取 stderr
+      s2.child.stderr.write('Error: not logged in\n');
+      return new Promise((resolve) => setImmediate(resolve)).then(() => {
+        s2.child.emit('close', 1, null);
+        assert.strictEqual(r.get(t2.id).status, 'error');
+        assert.ok(r.get(t2.id).result.includes('not logged in'));
+
+        // 停止
+        const t3 = r.start({ cwd: dir, prompt: '跑很久的事' });
+        assert.ok(r.stop(t3.id));
+        return new Promise((resolve) => setTimeout(resolve, 10)).then(() => {
+          assert.strictEqual(r.get(t3.id).status, 'stopped');
+          assert.strictEqual(finished.length, 3);
+
+          // 紀錄會存檔；重開時還在跑的任務標成中斷
+          const saved = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
+          assert.strictEqual(saved.length, 3);
+          saved[0].status = 'working';
+          fs.writeFileSync(historyFile, JSON.stringify(saved));
+          const r2 = new TaskRunner({ claudePath: '/fake/claude', historyFile, spawnFn });
+          assert.strictEqual(r2.list()[0].status, 'error');
+          assert.ok(r2.remove(t3.id));
+          assert.strictEqual(r2.list().length, 2);
+        });
+      });
+    });
+}
+
+getCodexUsage({ codex: { home } }).then(async (u) => {
+  await runnerTest();
   assert.ok(u.ok, u.error);
   assert.strictEqual(u.windows[0].label, '5 小時');
   assert.strictEqual(u.windows[0].remainingPct, 57.5);

@@ -2,6 +2,8 @@
 
 一隻會在 Mac 桌面上亂走的桌面寵物（角色用你自己的圖），會幫你盯著 **Claude** 和 **Codex** 的剩餘額度，agent 做完事或在問你意見時也會跳出來提醒。
 
+也可以直接叫牠做事：連按兩下 ⌥，打一句話，牠就會叫 Claude Code 在你選的專案裡開工，做完再回來跟你說。
+
 ## 安裝
 
 需要 Node.js 18 以上（`brew install node`）。
@@ -24,10 +26,11 @@ npm start
 | 雙擊寵物 | 顯示 Agent 動態（最近的 session 與狀態） |
 | 點 Agent 卡片 | 全部標為已讀並關閉 |
 | 拖曳 | 把牠抓到別的地方，牠會在那邊發呆一下再繼續走 |
+| 連按兩下 ⌥ | 打開指令視窗，叫 Claude Code 做事（見[下指令](#下指令叫-claude-code-幫你做事)） |
 | 左鍵點選單列 | 打開深色面板：Claude / Codex 額度、Agent 動態、切換角色、常用操作 |
-| 右鍵點選單列、右鍵寵物 | 原生選單：角色、Claude 核准提醒 hook、打開／重新載入設定檔、開機自動啟動 |
+| 右鍵點選單列、右鍵寵物 | 原生選單：下指令、角色、Claude 核准提醒 hook、打開／重新載入設定檔、開機自動啟動 |
 
-選單列會一直顯示 `C 72% · X 55%`（Claude / Codex 5 小時視窗的剩餘 %），有未讀提醒時後面會多一個 `🔔2`。
+選單列會一直顯示 `C 72% · X 55%`（Claude / Codex 5 小時視窗的剩餘 %），有任務在跑時多一個 `⚡1`，有未讀提醒時多一個 `🔔2`。
 
 **寵物的狀態跟著額度走**（每家取 5 小時與每週裡較緊的那個，再取兩家中較寬裕的）：
 
@@ -69,6 +72,39 @@ npm start
 Codex 的核准請求不會寫進 rollout，目前沒辦法偵測。
 
 閒聊泡泡裡的幹話（「先 /compact 一下 🥺」之類）寫在 `renderer/pet.js` 的 `LINES`，可以自己加。
+
+## 下指令（叫 Claude Code 幫你做事）
+
+**連按兩下 ⌥**（Option 鍵，空白鍵左右兩邊都可以）叫出指令視窗，選一個專案資料夾、打一句話按 Enter，寵物就會在那個資料夾裡跑 `claude -p` 幫你做。也可以從選單列面板或右鍵選單的「下指令…」打開。
+
+- 進度即時顯示在視窗和 Agent 動態裡（「讀 README.md」「修改 main.js」…）。
+- 做完或出錯時寵物會跳出來、發系統通知；點通知會打開指令視窗並展開那個任務。
+- 點任務可以展開完整結果，按「追問」會接續同一個對話（`--resume`）。
+- 專案選單會列出設定檔 `commander.projects`、最近跑過任務的資料夾、Agent 動態裡出現過的專案；也可以按「選資料夾…」。
+- 任務紀錄存在 `~/.token-pet/tasks.json`（最近 30 筆）。
+
+**開啟連按兩下 ⌥**：macOS 要給「輔助使用」權限，app 才聽得到其他 app 裡的按鍵。
+
+1. 右鍵寵物 →「開啟『連按兩下 ⌥ 叫出指令視窗』（需要輔助使用權限）…」
+2. 到「系統設定 → 隱私權與安全性 → 輔助使用」把 Token Pet 打開
+3. 寵物說「好了！」就能用，不用重開
+
+- 只有「單獨按 ⌥ 再放開、0.4 秒內兩次」才算；⌥ 加其他鍵打符號、按著 ⌥ 點滑鼠都不會誤觸。
+- 想改成 ⌘：`commander.doubleTap` 改成 `"Command"`；不想用就改成 `""`。
+- 用 `npm start` 從終端機開時，macOS 會把權限算在終端機（VS Code、iTerm…）身上，要打開的是那個 app；打包成 `.app` 後才是 Token Pet 自己。
+
+**權限**：非互動執行沒辦法中途問你要不要核准，所以先用 `commander.permissionMode` 決定給多少權限：
+
+| 值 | 能做什麼 |
+|---|---|
+| `acceptEdits`（預設） | 讀、改這個專案裡的檔案；其他動作照你 Claude Code 的權限設定（`~/.claude/settings.json`、專案的 `.claude/settings.json`） |
+| `default` | 只能做已經允許的事，其他會被擋下 |
+| `plan` | 只規劃、不動手 |
+| `bypassPermissions` | 什麼都能做，危險，只建議用在可以隨便弄壞的資料夾 |
+
+被擋下的動作會列在任務結果下面；想放行的話，把它加進該專案 `.claude/settings.json` 的 `permissions.allow`。
+
+找不到 `claude` 時（例如裝在奇怪的位置），在 `commander.claudePath` 指定完整路徑。預設會找 PATH、`~/.local/bin`、Homebrew、nvm 和 VS Code 擴充內建的那一份。
 
 ## 角色
 
@@ -152,6 +188,14 @@ Codex 的核准請求不會寫進 rollout，目前沒辦法偵測。
     "sound": true,
     "headless": "list"          // claude -p / codex exec：list 只列出、notify 也通知、hide 不顯示
   },
+  "commander": {
+    "enabled": true,            // 指令視窗
+    "doubleTap": "Option",      // 連按兩下哪個鍵叫出："Option"、"Command"，或 "" 不用
+    "permissionMode": "acceptEdits",        // 見「下指令」的權限表
+    "model": "",                // 空白 = Claude Code 預設；例如 "sonnet"
+    "claudePath": "",           // 空白 = 自動找
+    "projects": []              // 固定出現在專案選單的資料夾
+  },
   "character": "手套魚",      // 角色資料夾裡的檔名；空白就用第一個
   "spriteAutoAlign": true     // 自動修正 sprite 每格的位置飄移
 }
@@ -160,14 +204,16 @@ Codex 的核准請求不會寫進 rollout，目前沒辦法偵測。
 ## 檔案結構
 
 ```
-main.js              視窗、散步、拖曳、選單列、定時更新
+main.js              視窗、散步、拖曳、選單列、定時更新、指令視窗
 preload.js           renderer ↔ main 的橋接
 src/usage/claude.js  Claude 額度
 src/usage/codex.js   Codex 額度
 src/agents/          讀 Claude / Codex session，偵測完成與提問
+src/commander/       指令視窗：找 claude、跑 claude -p 並解析進度、連按兩下 ⌥ 的判斷
 renderer/index.html  寵物視窗（外觀、動畫、泡泡、卡片）
 renderer/panel.*     選單列面板
+renderer/command.*   指令視窗
 renderer/views.js    面板與寵物卡片共用的額度／agent 元件
 renderer/theme.css   共用深色樣式
-test/run.js          額度解析的離線測試（npm test）
+test/run.js          離線測試：額度、agent 解析、角色圖、指令視窗（npm test）
 ```
