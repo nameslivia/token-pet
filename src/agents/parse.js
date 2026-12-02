@@ -85,11 +85,21 @@ function excerpt(text, max = 140) {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
+// 訊息視窗看的全文：保留換行和程式碼，只去掉多餘空行，太長才截
+function fullText(text, max = 8000) {
+  const t = String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
+
 function setStatus(s, status, key, text) {
   s.status = status;
   if (key != null && SIGNAL_STATUSES.has(status)) {
     const shown = status === 'ask' && looksLikeQuestion(text) ? lastLine(text) : text;
-    s.signal = { kind: status, key: String(key), text: excerpt(shown), at: s.updatedAt };
+    s.signal = { kind: status, key: String(key), text: excerpt(shown), full: fullText(text), at: s.updatedAt };
   }
 }
 
@@ -189,5 +199,6 @@ module.exports = {
   applyCodexEntry,
   looksLikeQuestion,
   excerpt,
+  fullText,
   SIGNAL_STATUSES
 };

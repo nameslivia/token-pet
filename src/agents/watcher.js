@@ -240,6 +240,7 @@ class AgentWatcher extends EventEmitter {
       model: modelLabel(s),
       kind: signal.kind,
       text: signal.text,
+      full: signal.full || '',
       at: signal.at || Date.now(),
       sessionId: sessionIdOf(s.file)
     };
@@ -328,6 +329,7 @@ class AgentWatcher extends EventEmitter {
         headless: s.headless,
         status,
         text: SIGNAL_STATUSES.has(status) && s.signal ? s.signal.text : '',
+        full: SIGNAL_STATUSES.has(status) && s.signal ? s.signal.full || '' : '',
         updatedAt: s.updatedAt,
         sessionId: sessionIdOf(s.file)
       });

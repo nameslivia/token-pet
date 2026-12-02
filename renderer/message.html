@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'" />
+  <title>Agent 訊息</title>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="message.css" />
+</head>
+<body>
+  <div id="msg">
+    <header class="msg-head">
+      <span id="msg-dot" class="tp-dot"></span>
+      <div class="msg-title">
+        <div id="msg-project" class="msg-project"></div>
+        <div id="msg-meta" class="msg-meta"></div>
+      </div>
+      <button id="msg-copy" class="msg-btn" title="複製全文">複製</button>
+      <button id="msg-close" class="tp-icon-btn" title="關閉（Esc）" aria-label="關閉">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <main id="msg-body" class="msg-body"></main>
+  </div>
+  <script src="views.js"></script>
+  <script src="message.js"></script>
+</body>
+</html>

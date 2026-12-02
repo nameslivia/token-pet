@@ -643,6 +643,64 @@ function createCommandWindow() {
   });
 }
 
+// ---------- 訊息全文視窗 ----------
+// 從 Agent 動態卡片點某一則打開；同一個視窗重複使用，點別則就換內容
+let messageWin = null;
+
+function createMessageWindow() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  messageWin = new BrowserWindow({
+    width: 560,
+    height: 520,
+    minWidth: 360,
+    minHeight: 240,
+    x: Math.round(wa.x + (wa.width - 560) / 2),
+    y: Math.round(wa.y + wa.height * 0.14),
+    show: false,
+    frame: false,
+    resizable: true,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    transparent: true,
+    vibrancy: 'popover',
+    visualEffectState: 'active',
+    roundedCorners: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  messageWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  messageWin.loadFile(path.join(__dirname, 'renderer', 'message.html'));
+  messageWin.on('closed', () => {
+    messageWin = null;
+  });
+}
+
+function showMessage(msg) {
+  if (!messageWin || messageWin.isDestroyed()) createMessageWindow();
+  const send = () => messageWin && !messageWin.isDestroyed() && messageWin.webContents.send('message-show', msg);
+  if (messageWin.webContents.isLoading()) messageWin.webContents.once('did-finish-load', send);
+  else send();
+  messageWin.show();
+  messageWin.focus();
+}
+
+function cleanMessage(m) {
+  const str = (v, max = 400) => (typeof v === 'string' ? v.slice(0, max) : '');
+  return {
+    project: str(m && m.project),
+    providerName: str(m && m.providerName),
+    model: str(m && m.model),
+    status: str(m && m.status, 20),
+    cwd: str(m && m.cwd, 2000),
+    at: Number(m && m.at) || 0,
+    text: str(m && m.text, 10000)
+  };
+}
+
 function hideCommand() {
   if (!commandWin || commandWin.isDestroyed() || !commandWin.isVisible()) return;
   commandWin.hide();
@@ -948,6 +1006,13 @@ ipcMain.on('drag-end', () => {
 
 ipcMain.on('refresh', refreshUsage);
 ipcMain.on('context-menu', () => buildMenu().popup({ window: win }));
+ipcMain.on('message-open', (e, msg) => {
+  if (!win || e.sender !== win.webContents) return;
+  showMessage(cleanMessage(msg));
+});
+ipcMain.on('message-close', (e) => {
+  if (messageWin && !messageWin.isDestroyed() && e.sender === messageWin.webContents) messageWin.close();
+});
 ipcMain.on('agents-read', () => {
   unreadAgentEvents = 0;
   updateTray();

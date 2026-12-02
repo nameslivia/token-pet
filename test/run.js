@@ -55,6 +55,16 @@ assert.strictEqual(modelName('gpt-5-codex'), 'GPT-5 Codex');
 const { AgentWatcher } = require('../src/agents/watcher');
 
 const { projectName } = require('../src/agents/parse');
+{
+  // 訊息視窗用的全文：保留換行與程式碼，不像摘要那樣截到 140 字
+  const { fullText, excerpt } = require('../src/agents/parse');
+  const long = `第一段\n\n\n\n\`\`\`js\nconst a = 1;\n\`\`\`\n${'字'.repeat(300)}`;
+  assert.ok(excerpt(long).length <= 140);
+  const f = fullText(long);
+  assert.ok(f.startsWith('第一段\n\n```js\nconst a = 1;'), f);
+  assert.ok(f.endsWith('字'.repeat(300)));
+  assert.strictEqual(fullText('x'.repeat(9000)).length, 8000);
+}
 assert.strictEqual(projectName('/Users/me/project/token-pet'), 'token-pet');
 assert.strictEqual(projectName('/private/tmp/claude-501/-Users-me-project-TIGF/69a4/scratchpad'), 'TIGF');
 assert.strictEqual(projectName('/private/tmp/claude-501/-Users-me-project-TIGF/69a4/scratchpad/tasks/T04'), 'TIGF/T04');
@@ -91,6 +101,7 @@ const claudeAssistant = (content, stop, extra = {}) => ({
   applyClaudeEntry(s, claudeAssistant([{ type: 'text', text: '**修好了**，測試全過。' }], 'end_turn'));
   assert.strictEqual(s.status, 'done');
   assert.strictEqual(s.signal.text, '修好了，測試全過。');
+  assert.strictEqual(s.signal.full, '**修好了**，測試全過。');
   assert.strictEqual(modelLabel(s), 'Opus 5.5 High');
   // Claude Code 自己產生的錯誤訊息不能蓋掉真正的模型
   applyClaudeEntry(s, claudeAssistant([{ type: 'text', text: 'API Error' }], 'end_turn', { message: { role: 'assistant', model: '<synthetic>', content: [], stop_reason: 'end_turn' } }));

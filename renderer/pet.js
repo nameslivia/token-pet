@@ -11,6 +11,7 @@ let cfg = { chatterSeconds: 45 };
 let hideTimers = {};
 let agentSessions = [];
 let unreadEvents = [];
+const rowData = new WeakMap();
 const MAX_UNREAD_SHOWN = 4;
 
 // ---------- 原創幹話（依心情） ----------
@@ -131,10 +132,20 @@ function renderAgents() {
   const list = $('agent-sessions');
   fresh.replaceChildren();
   list.replaceChildren();
-  for (const ev of unreadEvents.slice(0, MAX_UNREAD_SHOWN)) fresh.appendChild(agentRow({ ...ev, status: ev.kind }));
+  const add = (parent, data) => {
+    const row = agentRow(data);
+    // 有訊息的那幾則可以點開，在獨立視窗看全文
+    if (data.text) {
+      row.classList.add('can-open');
+      row.title = '點開看全文';
+      rowData.set(row, data);
+    }
+    parent.appendChild(row);
+  };
+  for (const ev of unreadEvents.slice(0, MAX_UNREAD_SHOWN)) add(fresh, { ...ev, status: ev.kind });
   const seen = new Set(unreadEvents.map((ev) => `${ev.provider}|${ev.cwd}`));
   const others = agentSessions.filter((s) => !seen.has(`${s.provider}|${s.cwd}`));
-  for (const s of others) list.appendChild(agentRow({ ...s, at: s.status === 'working' ? 0 : s.updatedAt }));
+  for (const s of others) add(list, { ...s, at: s.status === 'working' ? 0 : s.updatedAt });
   if (!unreadEvents.length && !others.length) list.appendChild(el('div', 'tp-empty', '最近 3 小時沒有 agent 在跑'));
 }
 
@@ -325,7 +336,29 @@ $('btn-refresh').addEventListener('click', () => {
   $('usage-foot').textContent = '更新中…';
   pet.refresh();
 });
-agentCard.addEventListener('click', markAgentsRead);
+// 點某一則：開獨立視窗看全文；只有右上角 ✕ 會全部標為已讀並關閉
+agentCard.addEventListener('click', (e) => {
+  if (e.target.closest('#btn-agent-close')) return markAgentsRead();
+  const row = e.target.closest('.tp-agent.can-open');
+  const d = row && rowData.get(row);
+  if (!d) return;
+  pet.openMessage({
+    project: d.project,
+    providerName: d.providerName,
+    model: d.model,
+    status: d.status,
+    at: d.at || d.updatedAt || 0,
+    cwd: d.cwd,
+    text: d.full || d.text
+  });
+});
+// 滑鼠停在卡片上時不自動關閉，移開後再等一下才收起來
+agentCard.addEventListener('mouseenter', () => clearTimeout(hideTimers.popup));
+agentCard.addEventListener('mouseleave', () => {
+  if (agentCard.classList.contains('hidden')) return;
+  clearTimeout(hideTimers.popup);
+  hideTimers.popup = setTimeout(() => agentCard.classList.add('hidden'), 8000);
+});
 
 // ---------- IPC ----------
 pet.on('usage', (u) => {

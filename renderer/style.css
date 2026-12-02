@@ -97,7 +97,9 @@ body.flipped #bubble::after { bottom: auto; top: -6px; transform: rotate(225deg)
   border-top: 1px solid var(--tp-sep);
 }
 
-#agent-card { cursor: pointer; }
+#agent-card .tp-agent.can-open { cursor: pointer; border-radius: 6px; }
+#agent-card .tp-agent.can-open:hover { background: var(--tp-hover); }
+#agent-card .tp-agent.can-open .tp-agent-meta::after { content: ' ↗'; }
 #agent-head #btn-agent-close { margin-left: auto; }
 
 #alert-dot {

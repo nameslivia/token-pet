@@ -1,0 +1,85 @@
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--tp-font);
+  color: var(--tp-text);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+}
+
+/* 毛玻璃由視窗 vibrancy 提供，跟指令視窗一樣疊一層深色 */
+#msg {
+  height: 100%;
+  box-sizing: border-box;
+  background: rgba(20, 20, 30, 0.6);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 沒有系統標題列，拿標頭當拖曳區 */
+.msg-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 10px 16px;
+  border-bottom: 1px solid var(--tp-sep);
+  -webkit-app-region: drag;
+  flex-shrink: 0;
+}
+.msg-head button { -webkit-app-region: no-drag; }
+.msg-title { flex: 1; min-width: 0; }
+.msg-project { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-meta { font-size: 11.5px; color: var(--tp-dim); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#msg-dot.is-done { background: var(--tp-green); }
+#msg-dot.is-ask { background: var(--tp-amber); }
+#msg-dot.is-error { background: var(--tp-red); }
+#msg-dot.is-working { background: var(--tp-blue); }
+
+.msg-btn {
+  border: 1px solid var(--tp-border);
+  background: var(--tp-hover);
+  color: var(--tp-text);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.msg-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
+/* 內文：字大一點、行距寬一點，好讀；可以反白複製 */
+.msg-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 20px 20px;
+  font-size: 14px;
+  line-height: 1.7;
+  user-select: text;
+  cursor: text;
+}
+.msg-body p { margin: 0 0 0.9em; white-space: pre-wrap; word-break: break-word; }
+.msg-body pre {
+  margin: 0 0 0.9em;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--tp-border);
+  border-radius: 8px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.msg-body code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.9em;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.msg-body pre code { background: none; padding: 0; font-size: inherit; }
+.msg-empty { color: var(--tp-dim); }
